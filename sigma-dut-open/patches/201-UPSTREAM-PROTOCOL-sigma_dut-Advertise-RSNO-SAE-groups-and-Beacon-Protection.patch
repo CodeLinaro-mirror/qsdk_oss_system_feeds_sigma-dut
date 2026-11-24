@@ -1,0 +1,144 @@
+From 8a8307cff89fb848b355086a12d9c38a0927fd4a Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Mon, 16 Nov 2026 22:06:32 -0800
+Subject: [PATCH] UPSTREAM:PROTOCOL:sigma_dut: Advertise RSNO SAE groups and
+ Beacon Protection
+
+Patch-dependency: none
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+---
+ ap.c        | 32 ++++++++++++++++++++++++++++----
+ sigma_dut.h |  2 ++
+ 2 files changed, 30 insertions(+), 4 deletions(-)
+
+diff --git a/ap.c b/ap.c
+index fc24358..67bf512 100644
+--- a/ap.c
++++ b/ap.c
+@@ -3841,8 +3841,10 @@ static int ap_set_security_mixed_mode(struct sigma_dut *dut,
+ 	}
+ 
+ 	val = get_param(cmd, "BeaconProtection");
+-	if (val)
++	if (val) {
+ 		dut->mld[link_id].ap_beacon_prot_link = atoi(val);
++		dut->mld[link_id].ap_beacon_prot_set_link = 1;
++	}
+ 
+ 	val = get_param(cmd, "ECGroupID");
+ 	if (val) {
+@@ -4760,8 +4762,10 @@ static enum sigma_cmd_result cmd_ap_set_security(struct sigma_dut *dut,
+ 	}
+ 
+ 	val = get_param(cmd, "BeaconProtection");
+-	if (val)
++	if (val) {
+ 		dut->ap_beacon_prot = atoi(val);
++		dut->ap_beacon_prot_set = 1;
++	}
+ 
+ 	val = get_param(cmd, "Transition_Disable");
+ 	if (val) {
+@@ -11351,7 +11355,16 @@ static void oce_rnr_scan_and_update(struct sigma_dut *dut, const char *ifname)
+ 	sigma_dut_print(dut, DUT_MSG_INFO,
+ 			"OCE RNR: scan + neighbor update complete on %s", ifname);
+ }
++static bool ap_key_mgmt_uses_sae_groups(enum ap_key_mgmt key_mgmt)
++{
++	return key_mgmt == AP_WPA3_COMPAT_COEX;
++}
++
+ 
++static void write_sae_groups(FILE *file, const char *groups)
++{
++	fprintf(file, "sae_groups=%s\n", groups ? groups : "19 20 21");
++}
+ 
+ 
+ enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
+@@ -11380,7 +11393,7 @@ enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
+ 	int j;
+ 	int pmf = 0, akm_values = 0, cipher = 0, group_cipher = 0, group_mgmt_cipher = 0;
+ 	int pmf_rsno1e = 0, pmf_rsno2e = 0, cipher_rsno1e = 0, cipher_rsno2e = 0, akm_values_rsno1e = 0, akm_values_rsno2e = 0;
+-	int beacon_prot = 0;
++	int beacon_prot = 0, beacon_prot_set = 0;
+ 	char *sae_groups = NULL;
+ 	int pmksa = 0, pmksa_caching = 0;
+ 	int ieee8021x_auth = 0;
+@@ -11474,6 +11487,7 @@ enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
+ 			group_cipher = dut->mld[link_id].ap_group_cipher_link;
+ 			group_mgmt_cipher = dut->mld[link_id].ap_group_mgmt_cipher_link;
+ 			beacon_prot = dut->mld[link_id].ap_beacon_prot_link;
++			beacon_prot_set = dut->mld[link_id].ap_beacon_prot_set_link;
+ 			wpa3_compat_coex = dut->mld[link_id].ap_key_mgmt_link;
+ 			sae_groups = dut->mld[link_id].ap_sae_groups_link;
+ 			pmksa = dut->mld[link_id].ap_pmksa;
+@@ -11492,12 +11506,18 @@ enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
+ 			group_cipher = dut->ap_group_cipher;
+ 			group_mgmt_cipher = dut->ap_group_mgmt_cipher;
+ 			beacon_prot = dut->ap_beacon_prot;
++			beacon_prot_set = dut->ap_beacon_prot_set;
++			wpa3_compat_coex = dut->ap_key_mgmt;
+ 			sae_groups = dut->ap_sae_groups;
+ 			pmksa = dut->ap_pmksa;
+ 			pmksa_caching = dut->ap_pmksa_caching;
+ 			ieee8021x_auth = dut->ap_ieee8021x_auth;
+ 		}
+ 
++		if (!beacon_prot_set &&
++		    wpa3_compat_coex == AP_WPA3_COMPAT_COEX)
++			beacon_prot = 1;
++
+ 		if (drv == DRIVER_MAC80211) {
+ 			if (dut->program == PROGRAM_DPP && mode >= AP_inval)
+ 				return 1;
+@@ -12611,7 +12631,9 @@ skip_key_mgmt:
+ 				dut->sae_commit_override);
+ 
+ 		if (sae_groups)
+-			fprintf(f, "sae_groups=%s\n", sae_groups);
++			write_sae_groups(f, sae_groups);
++		else if (ap_key_mgmt_uses_sae_groups(wpa3_compat_coex))
++			write_sae_groups(f, NULL);
+ 
+ 		if (dut->sae_pwe == SAE_PWE_LOOP || dut->sae_pwe == SAE_PWE_H2E
+ 		    || dut->sae_h2e_default || check_band(dut, BAND_6G, link_id) ||
+@@ -15397,6 +15419,7 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
+ 	dut->ap_passphrase[0] = '\0';
+ 	dut->ap_psk[0] = '\0';
+ 	dut->ap_beacon_prot = dut->user_config_ap_beacon_prot;
++	dut->ap_beacon_prot_set = 0;
+ 	dut->ap_transition_disable = 0;
+ 
+ 	if (dut->program == PROGRAM_EHT) {
+@@ -15524,6 +15547,7 @@ static enum sigma_cmd_result cmd_ap_reset_default(struct sigma_dut *dut,
+ 		dut->mld[i].ap_sae_pwe_link = SAE_PWE_DEFAULT;
+ 		dut->mld[i].ap_psk_link[0] = '\0';
+ 		dut->mld[i].ap_beacon_prot_link = dut->user_config_ap_beacon_prot;
++		dut->mld[i].ap_beacon_prot_set_link = 0;
+ 		dut->mld[i].ap_key_mgmt_link = 0;
+ 		dut->mld[i].ap_cipher_link = AP_CCMP;
+ 		dut->mld[i].ap_cipher_1_link = AP_CCMP;
+diff --git a/sigma_dut.h b/sigma_dut.h
+index f7b62a4..10a766f 100644
+--- a/sigma_dut.h
++++ b/sigma_dut.h
+@@ -807,6 +807,7 @@ struct mld_ap {
+ 	enum ap_cipher ap_cipher_2_link;
+ 	enum ap_group_mgmt_cipher ap_group_mgmt_cipher_link;
+ 	int ap_beacon_prot_link;
++	int ap_beacon_prot_set_link;
+ 	char ap_psk_link[100];
+ 	char *ap_sae_groups_link;
+ 	enum ap_mode ap_mode;
+@@ -1150,6 +1151,7 @@ struct sigma_dut {
+ 	int ap_pmksa_caching;
+ 	int ap_ieee8021x_auth;
+ 	int ap_beacon_prot;
++	int ap_beacon_prot_set;
+ 	u8 ap_transition_disable;
+ 	int ap_80plus80;
+ 	int ap_oper_chn;
+-- 
+2.34.1
+
