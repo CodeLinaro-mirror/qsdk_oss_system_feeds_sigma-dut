@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Fri, 30 Oct 2026 00:00:00 -0700
+Subject: [PATCH] UPSTREAM:PROTOCOL: sigma_dut: Require PMF for SAE-only AKM
+ sets
+
+When CAPI configures AKMSuiteType directly, WPA3 defaults PMF to
+optional for a 2.4/5 GHz MLD. An AKM set containing SAE or SAE-EXT-KEY
+without a PSK transition AKM must instead require PMF. Otherwise,
+ap_config_commit() writes ieee80211w=1 and advertises MFPC without
+MFPR in Beacon and Probe Response frames.
+
+Derive the effective PMF value from the selected AKM set before writing
+the hostapd configuration. Preserve optional PMF for WPA2/WPA3
+transition AKM sets that include WPA-PSK, FT-PSK, or WPA-PSK-SHA256.
+
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+
+---
+ ap.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/ap.c b/ap.c
+@@ -11166,6 +11166,14 @@
+			ieee8021x_auth = dut->ap_ieee8021x_auth;
+		}
+
++		if ((akm_values & ((1 << AKM_SAE) | (1 << AKM_FT_SAE) |
++				   (1 << AKM_SAE_EXT_KEY) |
++				   (1 << AKM_FT_SAE_EXT_KEY))) &&
++		    !(akm_values & ((1 << AKM_WPA_PSK) |
++				    (1 << AKM_FT_PSK) |
++				    (1 << AKM_PSK_SHA256))))
++			pmf = AP_PMF_REQUIRED;
++
+		sigma_dut_print(dut, DUT_MSG_INFO,
+				"AP commit security state: link=%d source=%s band=%d "
+				"pmf=%d akm=0x%x rsno1e=0x%x rsno2e=0x%x "
+--
+2.34.1

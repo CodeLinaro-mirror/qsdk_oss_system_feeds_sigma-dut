@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Fri, 06 Nov 2026 00:00:00 -0800
+Subject: [PATCH] UPSTREAM:PROTOCOL: sigma_dut: Keep PMF per-link in mixed-band
+ MLDs
+
+WPA3 and EHT AP setup promotes the global PMF setting from optional to
+required whenever a 6 GHz link is configured with a 2.4 or 5 GHz link.
+The generated hostapd configurations are per link, so this global
+promotion incorrectly writes ieee80211w=2 for the non-6 GHz link.
+
+Keep the global PMF setting optional. The per-link PMF writer already
+enforces ieee80211w=2 on 6 GHz and ieee80211w=1 on the 2.4/5 GHz link.
+This preserves required PMF for SAE-only AKM sets, which is derived
+later from their selected AKMs.
+
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+
+---
+ ap.c | 3 ---
+ 1 file changed, 3 deletions(-)
+
+diff --git a/ap.c b/ap.c
+@@ -1426,9 +1426,6 @@
+	if (dut->program == PROGRAM_EHT || dut->program == PROGRAM_WPA3) {
+		dut->ap_pmf = AP_PMF_OPTIONAL;
+		dut->ap_beacon_prot = 1;
+-		if ((dut->ap_interface_5g || dut->ap_interface_2g) &&
+-		    dut->ap_interface_6g)
+-			dut->ap_pmf = AP_PMF_REQUIRED;
+	}
+
+	if (dut->ap_is_dual && iface_check) {
+--
+2.34.1
