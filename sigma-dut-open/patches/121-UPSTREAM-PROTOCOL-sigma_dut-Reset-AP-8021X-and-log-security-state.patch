@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Fri, 30 Oct 2026 00:00:00 -0700
+Subject: [PATCH] UPSTREAM:PROTOCOL: sigma_dut: Reset AP 802.1X state and log
+ security state
+
+Reset the global IEEE8021x_Auth state in ap_reset_default(), matching
+its per-link reset. This prevents authentication-frame configuration
+from leaking into a subsequent non-ML test.
+
+Log the reset RSNO state and the per-link security state selected by
+ap_config_commit(). The messages are written through sigma_dut_print()
+and are therefore captured in sigma.txt when DUT AP logging is enabled.
+They make it possible to distinguish stale reset state from an
+unexpected writer before hostapd configuration is generated.
+
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+
+---
+ ap.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/ap.c b/ap.c
+@@ -11166,6 +11166,20 @@
+			ieee8021x_auth = dut->ap_ieee8021x_auth;
+		}
+
++		sigma_dut_print(dut, DUT_MSG_INFO,
++				"AP commit security state: link=%d source=%s band=%d "
++				"pmf=%d akm=0x%x rsno1e=0x%x rsno2e=0x%x "
++				"ieee8021x_auth=%d",
++				link_id,
++				dut->link_specific_security && !dut->multi_mld ?
++				"link" : "global",
++				dut->mld[link_id].ap_band,
++				pmf,
++				akm_values,
++				akm_values_rsno1e,
++				akm_values_rsno2e,
++				ieee8021x_auth);
++
+		if (drv == DRIVER_MAC80211) {
+			if (cmd) {
+				const char *name = get_param(cmd, "NAME");
+@@ -14536,6 +14550,15 @@
+	dut->ap_pmf_rsno2e = AP_PMF_DISABLED;
+	dut->ap_cipher_1 = AP_CCMP;
+	dut->ap_cipher_2 = AP_CCMP;
++	dut->ap_ieee8021x_auth = 0;
++	sigma_dut_print(dut, DUT_MSG_INFO,
++			"AP reset security state: rsno1e=0x%x rsno2e=0x%x "
++			"rsno1e_pmf=%d rsno2e_pmf=%d ieee8021x_auth=%d",
++			dut->ap_akm_values_rsno1e,
++			dut->ap_akm_values_rsno2e,
++			dut->ap_pmf_rsno1e,
++			dut->ap_pmf_rsno2e,
++			dut->ap_ieee8021x_auth);
+	free(dut->ap_sae_passwords);
+	dut->ap_sae_passwords = NULL;
+	dut->ap_sae_pk = 0;
+--
+2.34.1
