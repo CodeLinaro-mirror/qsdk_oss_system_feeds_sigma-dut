@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Thu, 19 Nov 2026 00:00:00 -0800
+Subject: [PATCH] UPSTREAM:PROTOCOL: sigma_dut: Add PASN groups for EPPKE AP
+
+The EPPKE AP configuration path writes sae_groups from the ECGroupID
+CAPI parameter, but it omits pasn_groups. hostapd consequently omits
+the Supported Groups element from the EPPKE Authentication frame 2.
+
+Write pasn_groups for plain EPPKE, matching the existing EPPKE-SAE
+configuration path.
+
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+
+---
+ ap.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/ap.c b/ap.c
+@@ -12032,6 +12032,8 @@
+		case AP_EPPKE:
+			fprintf(f, "wpa=2\n");
+			fprintf(f, "wpa_pairwise=CCMP GCMP-256\n");
++			if (sae_groups)
++				fprintf(f, "pasn_groups=%s\n", sae_groups);
+			fprintf(f, "assoc_frame_encryption=1\n");
+			fprintf(f, "wpa_key_mgmt=EPPKE\n");
+			if (check_band(dut, BAND_6G, link_id)) {
+--
+2.34.1
