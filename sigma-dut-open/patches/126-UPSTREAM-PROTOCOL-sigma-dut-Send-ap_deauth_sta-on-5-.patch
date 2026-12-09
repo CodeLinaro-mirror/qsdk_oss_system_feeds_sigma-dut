@@ -1,0 +1,58 @@
+From a014a2696563d094b8947d33e52513c9953fad95 Mon Sep 17 00:00:00 2001
+From: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+Date: Wed, 9 Dec 2026 13:11:41 +0530
+Subject: [PATCH] UPSTREAM:PROTOCOL:sigma-dut - Send ap_deauth_sta on 5 GHz
+ link of AP MLD if it exists
+
+By default, if no link_id is passed in the hostapd_cli command,
+the first BSS of the AP MLD is used. For the DISASSOCIATE/DEAUTHENTICATE
+cli commands, if the first BSS happens to be 2GHz link and the frame
+is queued in that band, it may so happen that due to channel congestion
+in 2GHz, the AP may fail to transmit the frame successfully.
+
+Pass -l<link_id> of the 5 GHz link in the DISASSOCIATE/DEAUTHENTICATE
+so the deauth goes out on 5 GHz. If no 5 GHz link exists, no link_id
+attribute is passed as before and one of the existing links will be
+chosen.
+
+Patch-dependency: None
+
+Change-Id: Ia57dcd89a7c04f53f73f203b5ff8460f38c5f1d8
+
+Signed-off-by: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+---
+ ap.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/ap.c b/ap.c
+index ab3e69a..a83b305 100644
+--- a/ap.c
++++ b/ap.c
+@@ -15271,6 +15271,7 @@ static enum sigma_cmd_result cmd_ap_deauth_sta(struct sigma_dut *dut,
+ 	/* const char *ifname = get_param(cmd, "INTERFACE"); */
+ 	const char *val, *disconnect;
+ 	char buf[100];
++	int link_id, pos = 0;
+ 
+ 	val = get_param(cmd, "MinorCode");
+ 	if (val) {
+@@ -15284,10 +15285,14 @@ static enum sigma_cmd_result cmd_ap_deauth_sta(struct sigma_dut *dut,
+ 	if (val == NULL)
+ 		return -1;
+ 	disconnect = get_param(cmd, "disconnect");
++	/* Send the deauth on the 5 GHz link of the AP MLD, if one exists */
++	link_id = get_link_id_by_band(dut, BAND_5G);
++	if (link_id < NUM_OF_LINKS)
++		pos += snprintf(buf, sizeof(buf), "-l%d ", link_id);
+ 	if (disconnect && strcasecmp(disconnect, "silent") == 0)
+-		snprintf(buf, sizeof(buf), "deauth %s tx=0", val);
++		snprintf(buf + pos, sizeof(buf) - pos, "deauth %s tx=0", val);
+ 	else
+-		snprintf(buf, sizeof(buf), "deauth %s", val);
++		snprintf(buf + pos, sizeof(buf) - pos, "deauth %s", val);
+ 	if (run_hostapd_cli(dut, buf) != 0)
+ 		return -2;
+ 
+-- 
+2.34.1
+
