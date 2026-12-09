@@ -1,0 +1,118 @@
+From 27ccdd3189c27336f41e52bb36429a19b680fcb3 Mon Sep 17 00:00:00 2001
+From: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+Date: Fri, 21 Aug 2026 14:50:23 +0530
+Subject: [PATCH] UPSTREAM:PROTOCOL:sigma-dut - Support for EPPKE-SAE CAPI
+ command
+
+Add support for EPPKE-SAE CAPI command parsing that was explicitly
+introduced for 6GHz band
+
+Patch-dependency: None
+
+Signed-off-by: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+---
+ ap.c        | 15 +++++++++++++++
+ sigma_dut.h |  2 ++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/ap.c b/ap.c
+index 091aa04..9d119d0 100644
+--- a/ap.c
++++ b/ap.c
+@@ -3808,6 +3808,10 @@ static enum sigma_cmd_result cmd_ap_set_security(struct sigma_dut *dut,
+ 				   wlan_tag == 2) {
+ 				dut->ap_tag_key_mgmt[wlan_tag - 2] =
+ 					AP2_EPPKE_PSK_SAE;
++			} else if (strcasecmp(val, "EPPKE-SAE") == 0 &&
++				   wlan_tag == 2) {
++				dut->ap_tag_key_mgmt[wlan_tag - 2] =
++					AP2_EPPKE_SAE;
+ 			} else if (strcasecmp(val, "EPPKE") == 0 &&
+ 				   wlan_tag == 2) {
+ 				dut->ap_tag_key_mgmt[wlan_tag - 2] =
+@@ -4051,6 +4055,9 @@ static enum sigma_cmd_result cmd_ap_set_security(struct sigma_dut *dut,
+ 		} else if (strcasecmp(val, "EPPKE-PSK-SAE") == 0) {
+ 			dut->ap_key_mgmt = AP_EPPKE_PSK_SAE;
+ 			dut->ap_cipher = AP_CCMP;
++		} else if (strcasecmp(val, "EPPKE-SAE") == 0) {
++			dut->ap_key_mgmt = AP_EPPKE_SAE;
++			dut->ap_cipher = AP_CCMP;
+ 		} else if (strcasecmp(val, "EPPKE") == 0) {
+ 			dut->ap_key_mgmt = AP_EPPKE;
+ 			dut->ap_cipher = AP_CCMP;
+@@ -6128,6 +6135,9 @@ static int owrt_ap_config_vap(struct sigma_dut *dut)
+ 		case AP_EPPKE_PSK_SAE:
+ 			/* TODO */
+ 			break;
++		case AP_EPPKE_SAE:
++			/* TODO */
++			break;
+ 		case AP_EPPKE:
+ 			/* TODO */
+ 			break;
+@@ -7100,6 +7110,7 @@ static int cmd_wcn_ap_config_commit(struct sigma_dut *dut,
+ 	case AP_WPA3_SAE_EXT:
+ 	case AP_WPA3_COMPAT:
+ 	case AP_EPPKE_PSK_SAE:
++	case AP_EPPKE_SAE:
+ 	case AP_EPPKE:
+ 	case AP_WPA3_COMPAT_COEX:
+ 		/* Not supported */
+@@ -9335,6 +9346,7 @@ static int cmd_ath_ap_config_commit(struct sigma_dut *dut,
+ 	case AP_WPA3_SAE_EXT:
+ 	case AP_WPA3_COMPAT:
+ 	case AP_EPPKE_PSK_SAE:
++	case AP_EPPKE_SAE:
+ 	case AP_EPPKE:
+ 	case AP_WPA3_COMPAT_COEX:
+ 		/* TODO */
+@@ -9454,6 +9466,7 @@ static int cmd_ath_ap_config_commit(struct sigma_dut *dut,
+ 		case AP_WPA3_SAE_EXT:
+ 		case AP_WPA3_COMPAT:
+ 		case AP_EPPKE_PSK_SAE:
++		case AP_EPPKE_SAE:
+ 		case AP_EPPKE:
+ 		case AP_WPA3_COMPAT_COEX:
+ 			/* TODO */
+@@ -10672,6 +10685,7 @@ static int set_second_ap_security_conf(FILE *file, struct sigma_dut *dut, int li
+ 		fprintf(file, "wpa_passphrase=%s\n", dut->ap_tag_passphrase[0]);
+ 		break;
+ 	case AP2_EPPKE_PSK_SAE:
++	case AP2_EPPKE_SAE:
+ 		if (dut->ap_band_6g && (dut->mld[link_id].ap_band == BAND_6G))
+ 				fprintf(file, "sae_pwe=1\n");
+ 
+@@ -11875,6 +11889,7 @@ enum sigma_cmd_result cmd_ap_config_commit(struct sigma_dut *dut,
+ 			fprintf(f, "rsn_override_mfp_2=2\n");
+ 			break;
+ 		case AP_EPPKE_PSK_SAE:
++		case AP_EPPKE_SAE:
+ 			fprintf(f, "wpa=2\n");
+ 			fprintf(f, "wpa_pairwise=CCMP GCMP-256\n");
+ 			if (dut->ap_sae_passwords) {
+diff --git a/sigma_dut.h b/sigma_dut.h
+index 50ad773..99bf9aa 100644
+--- a/sigma_dut.h
++++ b/sigma_dut.h
+@@ -644,9 +644,10 @@ enum ap_key_mgmt {
+ 	AP_WPA3_COMPAT,
+ 	AP_EPPKE_PSK_SAE,
+ 	AP_EPPKE,
+ 	AP_WPA3_COMPAT_COEX,
++	AP_EPPKE_SAE,
+ 	AP_PDCOE,
+ 	AP_PDCOE_RSNO,
+ };
+ 
+ enum eht_ru_alloc {
+@@ -951,6 +952,7 @@ struct sigma_dut {
+ 		AP2_EPPKE_PSK_SAE,
+ 		AP2_EPPKE,
+ 		AP2_WPA3_COMPAT_COEX,
++		AP2_EPPKE_SAE,
+ 	} ap_tag_key_mgmt[MAX_WLAN_TAGS - 1];
+ 	int ap_add_sha256;
+ 	int ap_add_sha384;
+-- 
+2.34.1
+

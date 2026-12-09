@@ -1,0 +1,315 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+Date: Mon, 13 Jul 2026 12:00:00 -0700
+Subject: [PATCH] UPSTREAM:PROTOCOL: sigma_dut: Add PDCOE CAPI support
+
+PDCOE (Bootstrapping Passphrase credential provisioning) support for
+WFA WPA3 SAE TC 26.x/27.x, scoped to ap_set_security and
+dev_get_parameter only:
+
+  KEYMGNT,PDCOE        - writes pdcoe=1, wpa_key_mgmt=SAE SAE-EXT-KEY
+                         PASN, wpa_pairwise=CCMP GCMP-256,
+                         rsn_pairwise=GCMP-256
+  KEYMGNT,PDCOE-RSNO   - same as above plus rsn_override_key_mgmt/
+                         rsn_override_pairwise/rsn_override_mfp
+  PDCOE_CA_cert        - written as pdcoe_ca_cert (SIGMA_TMPDIR-prefixed
+                         if a bare filename)
+  PDCOE_CA_key         - written as pdcoe_private_key (same prefixing)
+  PDCOE_Endpoint_URI   - parsed and stored, not currently written to
+                         hostapd.conf (no such key requested)
+
+dev_get_parameter,parameter,PDCOE_BSP_Tuple calls
+'hostapd_cli -i <ifname> GET_BP_TUPLE', which returns the passphrase
+and password identifier as two separate "BP=<value>" /
+"BP_PW_ID=<value>" lines; parsed and returned as the two raw values
+comma-separated (<BP>,<BP_PW_ID>) to bind !ID,$BSP_PWD,$BSP_PWDID.
+
+Legacy (non-mac80211) driver paths get TODO/error stubs matching the
+existing EPPKE precedent. New string fields are reset in
+ap_reset_default() alongside the existing RadSec cert fields.
+
+Note: this only covers the sigma-dut side. The hostapd GET_BP_TUPLE
+ctrl_iface command and the PDCOE provisioning protocol itself (GAS
+frames, certificate signing) are not implemented here.
+
+Signed-off-by: Priyadharshini Gowthaman <pgowtham@qti.qualcomm.com>
+---
+ ap.c        | ~150 +++++++++++++++++++++++++++++++++++++++++++++++++
+ sigma_dut.h |   9 +++
+ 2 files changed, ~150 insertions(+)
+
+
+--- a/ap.c	2026-07-13 01:26:27.996219982 -0700
++++ b/ap.c	2026-07-19 21:52:28.966072976 -0700
+@@ -4054,6 +4054,12 @@
+ 		} else if (strcasecmp(val, "EPPKE") == 0) {
+ 			dut->ap_key_mgmt = AP_EPPKE;
+ 			dut->ap_cipher = AP_CCMP;
++		} else if (strcasecmp(val, "PDCOE") == 0) {
++			dut->ap_key_mgmt = AP_PDCOE;
++			dut->ap_cipher = AP_CCMP_128_GCMP_256;
++		} else if (strcasecmp(val, "PDCOE-RSNO") == 0) {
++			dut->ap_key_mgmt = AP_PDCOE_RSNO;
++			dut->ap_cipher = AP_CCMP_128_GCMP_256;
+ 		} else if (strcasecmp(val, "OWE") == 0) {
+ 			dut->ap_key_mgmt = AP_WPA2_OWE;
+ 			dut->ap_cipher = AP_CCMP;
+@@ -4630,6 +4636,30 @@
+ 		}
+ 	}
+ 
++	val = get_param(cmd, "PDCOE_CA_cert");
++	if (val) {
++		if (strlen(val) > sizeof(dut->ap_pdcoe_ca_cert) - 1)
++			return -1;
++		snprintf(dut->ap_pdcoe_ca_cert, sizeof(dut->ap_pdcoe_ca_cert),
++			 "%s", val);
++	}
++
++	val = get_param(cmd, "PDCOE_CA_key");
++	if (val) {
++		if (strlen(val) > sizeof(dut->ap_pdcoe_private_key) - 1)
++			return -1;
++		snprintf(dut->ap_pdcoe_private_key,
++			 sizeof(dut->ap_pdcoe_private_key), "%s", val);
++	}
++
++	val = get_param(cmd, "PDCOE_Endpoint_URI");
++	if (val) {
++		if (strlen(val) > sizeof(dut->ap_pdcoe_endpoint_uri) - 1)
++			return -1;
++		snprintf(dut->ap_pdcoe_endpoint_uri,
++			 sizeof(dut->ap_pdcoe_endpoint_uri), "%s", val);
++	}
++
+ 	return 1;
+ }
+ 
+@@ -6131,6 +6161,10 @@
+ 		case AP_EPPKE:
+ 			/* TODO */
+ 			break;
++		case AP_PDCOE:
++		case AP_PDCOE_RSNO:
++			/* TODO */
++			break;
+ 		}
+ 
+ 		if (!dut->ap_is_dual)
+@@ -7101,6 +7135,8 @@
+ 	case AP_WPA3_COMPAT:
+ 	case AP_EPPKE_PSK_SAE:
+ 	case AP_EPPKE:
++	case AP_PDCOE:
++	case AP_PDCOE_RSNO:
+ 	case AP_WPA3_COMPAT_COEX:
+ 		/* Not supported */
+ 		break;
+@@ -9336,6 +9372,8 @@
+ 	case AP_WPA3_COMPAT:
+ 	case AP_EPPKE_PSK_SAE:
+ 	case AP_EPPKE:
++	case AP_PDCOE:
++	case AP_PDCOE_RSNO:
+ 	case AP_WPA3_COMPAT_COEX:
+ 		/* TODO */
+ 		send_resp(dut, conn, SIGMA_ERROR,
+@@ -9455,6 +9493,8 @@
+ 		case AP_WPA3_COMPAT:
+ 		case AP_EPPKE_PSK_SAE:
+ 		case AP_EPPKE:
++		case AP_PDCOE:
++		case AP_PDCOE_RSNO:
+ 		case AP_WPA3_COMPAT_COEX:
+ 			/* TODO */
+ 			send_resp(dut, conn, SIGMA_ERROR,
+@@ -10653,6 +10693,29 @@
+ }
+ 
+ 
++static void ap_write_pdcoe_conf(FILE *f, struct sigma_dut *dut)
++{
++	const char *ca = dut->ap_pdcoe_ca_cert;
++	const char *key = dut->ap_pdcoe_private_key;
++
++	fprintf(f, "pdcoe=1\n");
++	fprintf(f, "rsn_pairwise=GCMP-256\n");
++	if (ca[0]) {
++		if (ca[0] == '/')
++			fprintf(f, "pdcoe_ca_cert=%s\n", ca);
++		else
++			fprintf(f, "pdcoe_ca_cert=%s/%s\n", SIGMA_TMPDIR, ca);
++	}
++	if (key[0]) {
++		if (key[0] == '/')
++			fprintf(f, "pdcoe_private_key=%s\n", key);
++		else
++			fprintf(f, "pdcoe_private_key=%s/%s\n",
++				SIGMA_TMPDIR, key);
++	}
++}
++
++
+ static int set_second_ap_security_conf(FILE *file, struct sigma_dut *dut, int link_id)
+ {
+ 	const char *key_mgmt;
+@@ -11388,6 +11451,9 @@
+ 		}
+ 
+ 		if (akm_values) {
++			if (dut->ap_key_mgmt == AP_PDCOE ||
++			    dut->ap_key_mgmt == AP_PDCOE_RSNO)
++				ap_write_pdcoe_conf(f, dut);
+ 			struct {
+ 				int akm;
+ 				const char *str;
+@@ -11407,6 +11473,7 @@
+ 				{ AKM_FT_FILS_SHA256, "FT-FILS-SHA256" },
+ 				{ AKM_FT_FILS_SHA384, "FT-FILS-SHA384" },
+ 				{ AKM_OWE, "OWE" },
++				{ AKM_PASN, "PASN" },
+ 				{ AKM_SAE_EXT_KEY, "SAE-EXT-KEY" },
+ 				{ AKM_FT_SAE_EXT_KEY, "FT-SAE-EXT-KEY" },
+ 				{ AKM_EPPKE, "EPPKE" },
+@@ -11939,6 +12006,52 @@
+ 				fprintf(f, "ieee80211w=1\n");
+ 			}
+ 			break;
++		case AP_PDCOE:
++			ap_write_pdcoe_conf(f, dut);
++			fprintf(f, "wpa=2\n");
++			fprintf(f, "wpa_key_mgmt=SAE SAE-EXT-KEY PASN%s\n",
++				dut->ap_radius_ipaddr[0] ? " WPA-EAP-SHA256" : "");
++			fprintf(f, "wpa_pairwise=CCMP GCMP-256\n");
++			if (dut->ap_radius_ipaddr[0]) {
++				fprintf(f, "ieee8021x=1\n");
++				fprintf(f, "auth_server_addr=%s\n",
++					dut->ap_radius_ipaddr);
++				if (dut->ap_radius_port)
++					fprintf(f, "auth_server_port=%d\n",
++						dut->ap_radius_port);
++				fprintf(f, "auth_server_shared_secret=%s\n",
++					dut->ap_radius_password);
++			}
++			if (check_band(dut, BAND_6G, link_id))
++				fprintf(f, "ieee80211w=2\n");
++			else
++				fprintf(f, "ieee80211w=1\n");
++			break;
++		case AP_PDCOE_RSNO:
++			ap_write_pdcoe_conf(f, dut);
++			fprintf(f, "wpa=2\n");
++			fprintf(f, "wpa_key_mgmt=SAE SAE-EXT-KEY PASN%s\n",
++				dut->ap_radius_ipaddr[0] ? " WPA-EAP-SHA256" : "");
++			fprintf(f, "wpa_pairwise=CCMP GCMP-256\n");
++			fprintf(f, "rsn_override_key_mgmt=SAE SAE-EXT-KEY PASN%s\n",
++				dut->ap_radius_ipaddr[0] ? " WPA-EAP-SHA256" : "");
++			fprintf(f, "rsn_override_pairwise=GCMP-256\n");
++			fprintf(f, "rsn_override_mfp=2\n");
++			if (dut->ap_radius_ipaddr[0]) {
++				fprintf(f, "ieee8021x=1\n");
++				fprintf(f, "auth_server_addr=%s\n",
++					dut->ap_radius_ipaddr);
++				if (dut->ap_radius_port)
++					fprintf(f, "auth_server_port=%d\n",
++						dut->ap_radius_port);
++				fprintf(f, "auth_server_shared_secret=%s\n",
++					dut->ap_radius_password);
++			}
++			if (check_band(dut, BAND_6G, link_id))
++				fprintf(f, "ieee80211w=2\n");
++			else
++				fprintf(f, "ieee80211w=1\n");
++			break;
+ 		case AP_WPA3_COMPAT_COEX:
+ 			if (check_band(dut, BAND_6G, link_id)) {
+ 				fprintf(f, "wpa_key_mgmt=SAE\n");
+@@ -14419,6 +14532,9 @@
+ 	dut->ap_radius_client_cert[0] = '\0';
+ 	dut->ap_radius_server_ref[0] = '\0';
+ 	dut->ap_preset_dns[0] = '\0';
++	dut->ap_pdcoe_ca_cert[0] = '\0';
++	dut->ap_pdcoe_private_key[0] = '\0';
++	dut->ap_pdcoe_endpoint_uri[0] = '\0';
+ 
+ 	dut->ap_ocvc = dut->user_config_ap_ocvc;
+ 
+@@ -17172,7 +17288,7 @@
+ {
+ 	const char *val;
+ 	char ifname[50];
+-	char resp[100];
++	char resp[300];
+ 	unsigned char addr[6];
+ 	int wlan_tag = 1;
+ 	int mld_id = 0;
+@@ -17253,6 +17369,40 @@
+ 		send_resp(dut, conn, SIGMA_COMPLETE, resp);
+ 		return 0;
+ 	}
++	if (val && strcasecmp(val, "PDCOE_BSP_Tuple") == 0) {
++		FILE *fp;
++		char pwd[128] = "", pwdid[128] = "";
++		char line[300];
++
++		run_system_wrapper(dut,
++				    "hostapd_cli -i %s GET_BP_TUPLE > /tmp/pdcoe_bsp_tuple",
++				    ifname);
++		fp = fopen("/tmp/pdcoe_bsp_tuple", "r");
++		if (!fp) {
++			send_resp(dut, conn, SIGMA_ERROR,
++				  "errorCode,Failed to get PDCOE BSP tuple");
++			return STATUS_SENT_ERROR;
++		}
++		while (fgets(line, sizeof(line), fp)) {
++			char *pos = strchr(line, '\n');
++
++			if (pos)
++				*pos = '\0';
++			if (strncmp(line, "BP=", 3) == 0)
++				snprintf(pwd, sizeof(pwd), "%s", line + 3);
++			else if (strncmp(line, "BP_PW_ID=", 9) == 0)
++				snprintf(pwdid, sizeof(pwdid), "%s", line + 9);
++		}
++		fclose(fp);
++		if (!pwd[0] || !pwdid[0]) {
++			send_resp(dut, conn, SIGMA_ERROR,
++				  "errorCode,Failed to parse PDCOE BSP tuple");
++			return STATUS_SENT_ERROR;
++		}
++		snprintf(resp, sizeof(resp), "pwd,%s,pwdid,%s", pwd, pwdid);
++		send_resp(dut, conn, SIGMA_COMPLETE, resp);
++		return 0;
++	}
+ 	send_resp(dut, conn, SIGMA_ERROR,
+ 		  "errorCode,Unsupported parameter");
+ 	return -1;
+--- a/sigma_dut.h	2026-07-13 01:26:28.000219949 -0700
++++ b/sigma_dut.h	2026-07-19 21:51:59.858249818 -0700
+@@ -405,6 +405,7 @@
+ 	AKM_FT_FILS_SHA256 = 16,
+ 	AKM_FT_FILS_SHA384 = 17,
+ 	AKM_OWE = 18,
++	AKM_PASN = 21,
+ 	AKM_SAE_EXT_KEY = 24,
+ 	AKM_FT_SAE_EXT_KEY = 25,
+ 	AKM_EPPKE = 29,
+@@ -644,6 +645,8 @@
+ 	AP_EPPKE_PSK_SAE,
+ 	AP_EPPKE,
+ 	AP_WPA3_COMPAT_COEX,
++	AP_PDCOE,
++	AP_PDCOE_RSNO,
+ };
+ 
+ enum eht_ru_alloc {
+@@ -988,6 +991,9 @@
+ 	char ap_radius_client_cert[256];
+ 	char ap_radius_server_ref[256];
+ 	char ap_preset_dns[20];
++	char ap_pdcoe_ca_cert[256];
++	char ap_pdcoe_private_key[256];
++	char ap_pdcoe_endpoint_uri[256];
+ 	int ap_tdls_prohibit;
+ 	int ap_tdls_prohibit_chswitch;
+ 	int ap_hs2;
