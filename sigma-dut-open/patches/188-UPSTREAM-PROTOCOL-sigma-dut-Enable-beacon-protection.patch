@@ -1,0 +1,29 @@
+From ed10300b96ed9d0f52f04215875514a1ac691e4e Mon Sep 17 00:00:00 2001
+From: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+Date: Mon, 23 Nov 2026 10:55:59 +0530
+Subject: [PATCH] UPSTREAM:PROTOCOL:sigma-dut - Enable beacon protection for
+ WPA3 program
+
+Enable beacon protection by deafult for WPA3 Program.
+
+Signed-off-by: Sai Pratyusha Magam <smagam@qti.qualcomm.com>
+---
+ ap.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ap.c b/ap.c
+index 4a15d16..b2f9376 100644
+--- a/ap.c
++++ b/ap.c
+@@ -1492,7 +1492,7 @@ static enum sigma_cmd_result cmd_ap_set_wireless(struct sigma_dut *dut,
+ 	    (dut->ap_interface_6g && dut->ap_interface_2g))
+ 		dut->ap_is_dual = 1;
+ 
+-	if (dut->program == PROGRAM_EHT) {
++	if (dut->program == PROGRAM_EHT || dut->program == PROGRAM_WPA3) {
+ 		dut->ap_pmf = AP_PMF_OPTIONAL;
+ 		dut->ap_beacon_prot = 1;
+ 		if ((dut->ap_interface_5g || dut->ap_interface_2g) &&
+-- 
+2.34.1
+
